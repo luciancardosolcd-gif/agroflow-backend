@@ -14,8 +14,15 @@ export class User {
   @Column()
   senhaHash: string;
 
+  @Column({ nullable: true })
+  telefone: string;
+
   @Column({ default: 'operador' })
   perfil: string;
+
+  // Perfil de acesso (template de permissões) aplicado ao colaborador
+  @Column({ nullable: true })
+  perfilAcessoId: string;
 
   @Column({ default: 'ativo' })
   status: string;

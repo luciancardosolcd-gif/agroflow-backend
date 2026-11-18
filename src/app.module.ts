@@ -17,7 +17,10 @@ import { SafrasModule } from './safras/safras.module';
 import { LogsModule } from './logs/logs.module';
 import { CotacoesInsumosModule } from './cotacoes-insumos/cotacoes-insumos.module';
 import { TalhoesModule } from './talhoes/talhoes.module';
-import { RegistrosClimaticosModule } from './registros-climaticos/registros-climaticos.module'; 
+import { RegistrosClimaticosModule } from './registros-climaticos/registros-climaticos.module';
+import { PerfisModule } from './perfis/perfis.module';
+import { EpisModule } from './epis/epis.module';
+import { DieselModule } from './diesel/diesel.module';
 
 @Module({
   imports: [
@@ -33,7 +36,10 @@ import { RegistrosClimaticosModule } from './registros-climaticos/registros-clim
           username: decodeURIComponent(dbUrl.username),
           password: decodeURIComponent(dbUrl.password),
           database: dbUrl.pathname.replace('/', ''),
-          ssl: { rejectUnauthorized: false },
+          ssl:
+            dbUrl.hostname === 'localhost' || dbUrl.hostname === '127.0.0.1'
+              ? false
+              : { rejectUnauthorized: false },
           synchronize: true,
           logging: false,
           schema: 'public',
@@ -61,6 +67,9 @@ import { RegistrosClimaticosModule } from './registros-climaticos/registros-clim
     CotacoesInsumosModule,
     TalhoesModule,
     RegistrosClimaticosModule,
+    PerfisModule,
+    EpisModule,
+    DieselModule,
   ],
 })
 export class AppModule {}

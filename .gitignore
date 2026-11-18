@@ -1,0 +1,19 @@
+# Dependências
+/node_modules
+
+# Build
+/dist
+
+# Ambiente / segredos (NUNCA commitar)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# SO / editor
+.DS_Store
+Thumbs.db

@@ -1,1 +1,21 @@
-import{Injectable}from"@nestjs/common";import{InjectRepository}from"@nestjs/typeorm";import{Repository}from"typeorm";import{Estoque}from"./estoque.entity";@Injectable()export class EstoqueService{constructor(@InjectRepository(Estoque)private repo:Repository<Estoque>){}findAll(){return this.repo.find({order:{nome:"ASC"}});}findOne(id:string){return this.repo.findOne({where:{id}});}create(data:any){return this.repo.save(this.repo.create(data));}async update(id:string,data:any){const item=await this.repo.findOne({where:{id}});if(!item)throw new Error("Não encontrado");if(data.nome!==undefined)item.nome=data.nome;if(data.descricao!==undefined)item.descricao=data.descricao;if(data.quantidade!==undefined)item.quantidade=data.quantidade;if(data.unidade!==undefined)item.unidade=data.unidade;if(data.lote!==undefined)item.lote=data.lote;if(data.vencimento!==undefined)item.vencimento=data.vencimento;if(data.valorUnitario!==undefined)item.valorUnitario=data.valorUnitario;if(data.categoria!==undefined)item.categoria=data.categoria;if(data.status!==undefined)item.status=data.status;return this.repo.save(item);}remove(id:string){return this.repo.delete(id);}}
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Estoque } from './estoque.entity';
+import { TenantScopedService } from '../common/tenant-scoped.service';
+import { TenantContextService } from '../tenants/tenant-context.service';
+
+@Injectable()
+export class EstoqueService extends TenantScopedService<Estoque> {
+  constructor(
+    @InjectRepository(Estoque) repo: Repository<Estoque>,
+    ctx: TenantContextService,
+  ) {
+    super(repo, ctx);
+  }
+
+  // mantém a ordenação por nome na listagem
+  findAll() {
+    return this.repo.find({ where: this.scopedWhere(), order: { nome: 'ASC' } });
+  }
+}

@@ -1,1 +1,16 @@
-import{Injectable}from"@nestjs/common";import{InjectRepository}from"@nestjs/typeorm";import{Repository}from"typeorm";import{Cliente}from"./cliente.entity";@Injectable()export class ClientesService{constructor(@InjectRepository(Cliente)private repo:Repository<Cliente>){}findAll(){return this.repo.find();}findOne(id:string){return this.repo.findOne({where:{id}});}create(data:Partial<Cliente>){return this.repo.save(data);}update(id:string,data:Partial<Cliente>){return this.repo.update(id,data);}remove(id:string){return this.repo.delete(id);}}
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Cliente } from './cliente.entity';
+import { TenantScopedService } from '../common/tenant-scoped.service';
+import { TenantContextService } from '../tenants/tenant-context.service';
+
+@Injectable()
+export class ClientesService extends TenantScopedService<Cliente> {
+  constructor(
+    @InjectRepository(Cliente) repo: Repository<Cliente>,
+    ctx: TenantContextService,
+  ) {
+    super(repo, ctx);
+  }
+}

@@ -1,1 +1,16 @@
-import{Injectable}from"@nestjs/common";import{InjectRepository}from"@nestjs/typeorm";import{Repository}from"typeorm";import{Fornecedor}from"./fornecedor.entity";@Injectable()export class FornecedoresService{constructor(@InjectRepository(Fornecedor)private repo:Repository<Fornecedor>){}findAll(){return this.repo.find();}findOne(id:string){return this.repo.findOne({where:{id}});}create(data:Partial<Fornecedor>){return this.repo.save(data);}update(id:string,data:Partial<Fornecedor>){return this.repo.update(id,data);}remove(id:string){return this.repo.delete(id);}}
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Fornecedor } from './fornecedor.entity';
+import { TenantScopedService } from '../common/tenant-scoped.service';
+import { TenantContextService } from '../tenants/tenant-context.service';
+
+@Injectable()
+export class FornecedoresService extends TenantScopedService<Fornecedor> {
+  constructor(
+    @InjectRepository(Fornecedor) repo: Repository<Fornecedor>,
+    ctx: TenantContextService,
+  ) {
+    super(repo, ctx);
+  }
+}

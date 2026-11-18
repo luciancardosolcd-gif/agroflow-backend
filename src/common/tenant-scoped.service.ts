@@ -24,8 +24,10 @@ export abstract class TenantScopedService<T extends ObjectLiteral> {
     return this.repo.find({ where: this.scopedWhere(extra) as any });
   }
 
-  findOne(id: string) {
-    return this.repo.findOne({ where: this.scopedWhere({ id }) as any });
+  async findOne(id: string) {
+    const found = await this.repo.findOne({ where: this.scopedWhere({ id }) as any });
+    if (!found) throw new NotFoundException('Registro não encontrado');
+    return found;
   }
 
   async create(data: DeepPartial<T>) {

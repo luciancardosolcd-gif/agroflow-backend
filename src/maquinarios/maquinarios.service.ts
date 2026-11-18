@@ -1,1 +1,16 @@
-import{Injectable}from"@nestjs/common";import{InjectRepository}from"@nestjs/typeorm";import{Repository}from"typeorm";import{Maquinario}from"./maquinario.entity";@Injectable()export class MaquinariosService{constructor(@InjectRepository(Maquinario)private repo:Repository<Maquinario>){}findAll(){return this.repo.find();}findOne(id:string){return this.repo.findOne({where:{id}});}create(data:Partial<Maquinario>){return this.repo.save(data);}update(id:string,data:Partial<Maquinario>){return this.repo.update(id,data);}remove(id:string){return this.repo.delete(id);}}
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Maquinario } from './maquinario.entity';
+import { TenantScopedService } from '../common/tenant-scoped.service';
+import { TenantContextService } from '../tenants/tenant-context.service';
+
+@Injectable()
+export class MaquinariosService extends TenantScopedService<Maquinario> {
+  constructor(
+    @InjectRepository(Maquinario) repo: Repository<Maquinario>,
+    ctx: TenantContextService,
+  ) {
+    super(repo, ctx);
+  }
+}

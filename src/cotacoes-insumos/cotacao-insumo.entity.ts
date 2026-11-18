@@ -112,6 +112,9 @@ export class CotacaoInsumo {
   @Column({ nullable: true })
   fazenda_id: string;
 
+  @Column({ nullable: true })
+  tenantId: string;
+
   @CreateDateColumn()
   created_at: Date;
 

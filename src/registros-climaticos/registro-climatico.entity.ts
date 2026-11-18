@@ -26,6 +26,9 @@ export class RegistroClimatico {
   @Column({ type: 'float', nullable: true })
   pressao: number
 
+  @Column({ nullable: true })
+  tenantId: string
+
   @CreateDateColumn()
   created_at: Date
 }

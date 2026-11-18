@@ -48,6 +48,9 @@ export class FinancialCategory {
   @ManyToOne(() => FinancialCategory, { nullable: true })
   @JoinColumn({ name: 'mainCategoryId' })
   mainCategory: FinancialCategory;
+  @Column({ nullable: true })
+  tenantId: string;
+
   @CreateDateColumn()
   createdAt: Date;
   @UpdateDateColumn()

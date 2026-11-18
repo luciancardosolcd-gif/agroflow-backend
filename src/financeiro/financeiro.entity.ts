@@ -57,6 +57,9 @@ dataVencimento: Date;
   @Column({ nullable: true })
   observacao: string;
 
+  @Column({ nullable: true })
+  tenantId: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

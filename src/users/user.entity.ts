@@ -27,9 +27,16 @@ export class User {
   @Column({ default: 'ativo' })
   status: string;
 
+  // Papel de PLATAFORMA (dono do SaaS): acesso global explícito e auditável.
+  // NÃO deriva da ausência de tenant — é diferente do admin de uma fazenda.
+  @Column({ default: false })
+  isSuperAdmin: boolean;
+
   @Column({ nullable: true })
   avatar: string;
 
+  // LEGADO: vínculo direto usuário→fazenda. Será substituído por Membership
+  // (memberships). Mantido durante a migração para backfill; não usar em código novo.
   @Column({ nullable: true })
   tenantId: string;
 

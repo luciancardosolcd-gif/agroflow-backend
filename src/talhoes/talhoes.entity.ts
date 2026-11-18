@@ -23,6 +23,9 @@ export class Talhao {
   @Column({ nullable: true })
   propriedade_id: string;
 
+  @Column({ nullable: true })
+  tenantId: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

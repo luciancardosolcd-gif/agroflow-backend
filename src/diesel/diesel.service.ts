@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { TanqueDiesel } from './tanque-diesel.entity';
 import { CompraDiesel } from './compra-diesel.entity';
 import { Abastecimento } from './abastecimento.entity';
+import { TenantContextService } from '../tenants/tenant-context.service';
 
 @Injectable()
 export class DieselService {
@@ -14,15 +15,20 @@ export class DieselService {
     private comprasRepo: Repository<CompraDiesel>,
     @InjectRepository(Abastecimento)
     private abastRepo: Repository<Abastecimento>,
+    private readonly ctx: TenantContextService,
   ) {}
+
+  private tid() {
+    return this.ctx.requireTenantId();
+  }
 
   // ───────── Tanques ─────────
   findAllTanques() {
-    return this.tanquesRepo.find({ order: { nome: 'ASC' } });
+    return this.tanquesRepo.find({ where: { tenantId: this.tid() }, order: { nome: 'ASC' } });
   }
 
   async findOneTanque(id: string) {
-    const t = await this.tanquesRepo.findOne({ where: { id } });
+    const t = await this.tanquesRepo.findOne({ where: { id, tenantId: this.tid() } });
     if (!t) throw new NotFoundException('Tanque não encontrado');
     return t;
   }
@@ -41,41 +47,40 @@ export class DieselService {
 
   createTanque(data: any) {
     this.validarTanque(data);
-    return this.tanquesRepo.save(this.tanquesRepo.create(data));
+    return this.tanquesRepo.save(this.tanquesRepo.create({ ...data, tenantId: this.tid() }));
   }
 
   async updateTanque(id: string, data: any) {
     const t = await this.findOneTanque(id);
-    // saldoAtual só muda via entradas/abastecimentos
-    const { saldoAtual, ...rest } = data;
+    const { saldoAtual, tenantId, ...rest } = data;
     this.validarTanque({
       capacidade: rest.capacidade,
       estoqueMinimo: rest.estoqueMinimo,
-      // se a capacidade mudou, garante que o saldo atual ainda cabe
       saldoAtual: rest.capacidade != null && rest.capacidade !== '' ? Number(t.saldoAtual) : undefined,
     });
     return this.tanquesRepo.save(this.tanquesRepo.merge(t, rest));
   }
 
   async removeTanque(id: string) {
+    await this.findOneTanque(id); // garante que é do tenant
     const [abast, compras] = await Promise.all([
-      this.abastRepo.count({ where: { tanqueId: id } }),
-      this.comprasRepo.count({ where: { tanqueId: id } }),
+      this.abastRepo.count({ where: { tanqueId: id, tenantId: this.tid() } }),
+      this.comprasRepo.count({ where: { tanqueId: id, tenantId: this.tid() } }),
     ]);
     if (abast > 0 || compras > 0)
       throw new ConflictException(
         'Este tanque tem abastecimentos ou entradas vinculados e não pode ser excluído. Inative-o (status) em vez de excluir.',
       );
-    return this.tanquesRepo.delete(id);
+    return this.tanquesRepo.delete({ id, tenantId: this.tid() });
   }
 
   // ───────── Entradas (compras) ─────────
   findAllCompras() {
-    return this.comprasRepo.find({ order: { data: 'DESC', createdAt: 'DESC' } });
+    return this.comprasRepo.find({ where: { tenantId: this.tid() }, order: { data: 'DESC', createdAt: 'DESC' } });
   }
 
   async createCompra(data: any) {
-    const tanque = await this.findOneTanque(data.tanqueId);
+    const tanque = await this.findOneTanque(data.tanqueId); // escopado por tenant
     const litros = Number(data.litros);
     if (!litros || litros <= 0) throw new BadRequestException('Informe os litros da compra');
 
@@ -107,32 +112,34 @@ export class DieselService {
         fornecedor: data.fornecedor || null,
         notaFiscal: data.notaFiscal || null,
         observacao: data.observacao || null,
+        tenantId: this.tid(),
       }),
     );
   }
 
   async removeCompra(id: string) {
-    const compra = await this.comprasRepo.findOne({ where: { id } });
+    const compra = await this.comprasRepo.findOne({ where: { id, tenantId: this.tid() } });
     if (!compra) throw new NotFoundException('Entrada não encontrada');
-    const tanque = await this.tanquesRepo.findOne({ where: { id: compra.tanqueId } });
+    const tanque = await this.tanquesRepo.findOne({ where: { id: compra.tanqueId, tenantId: this.tid() } });
     if (tanque) {
       tanque.saldoAtual = Number(tanque.saldoAtual) - Number(compra.litros);
       await this.tanquesRepo.save(tanque);
     }
-    return this.comprasRepo.delete(id);
+    return this.comprasRepo.delete({ id, tenantId: this.tid() });
   }
 
   // ───────── Abastecimentos (saídas) ─────────
   findAllAbastecimentos() {
-    return this.abastRepo.find({ order: { data: 'DESC', createdAt: 'DESC' } });
+    return this.abastRepo.find({ where: { tenantId: this.tid() }, order: { data: 'DESC', createdAt: 'DESC' } });
   }
 
-  // consumo = litros / (leitura atual − leitura do abastecimento anterior da mesma máquina)
+  // consumo = litros / (leitura atual − leitura do abastecimento anterior da mesma máquina, no mesmo tenant)
   private async calcularConsumo(maquinarioId: string, medidorAtual: number | null, litros: number) {
     if (medidorAtual == null) return null;
     const anterior = await this.abastRepo
       .createQueryBuilder('a')
-      .where('a.maquinarioId = :maquinarioId', { maquinarioId })
+      .where('a.tenantId = :tid', { tid: this.tid() })
+      .andWhere('a.maquinarioId = :maquinarioId', { maquinarioId })
       .andWhere('a.medidor IS NOT NULL')
       .andWhere('a.medidor < :medidorAtual', { medidorAtual })
       .orderBy('a.medidor', 'DESC')
@@ -149,11 +156,11 @@ export class DieselService {
     if (!data.maquinarioId) throw new BadRequestException('Selecione a máquina');
 
     const medidor = data.medidor != null && data.medidor !== '' ? Number(data.medidor) : null;
-    // a leitura do medidor não pode ser menor que a última registrada para a máquina
     if (medidor != null) {
       const ultimo = await this.abastRepo
         .createQueryBuilder('a')
-        .where('a.maquinarioId = :mid', { mid: data.maquinarioId })
+        .where('a.tenantId = :tid', { tid: this.tid() })
+        .andWhere('a.maquinarioId = :mid', { mid: data.maquinarioId })
         .andWhere('a.medidor IS NOT NULL')
         .orderBy('a.medidor', 'DESC')
         .getOne();
@@ -164,10 +171,9 @@ export class DieselService {
       }
     }
 
-    // baixa no tanque (se informado)
     let tanque: TanqueDiesel | null = null;
     if (data.tanqueId) {
-      tanque = await this.findOneTanque(data.tanqueId);
+      tanque = await this.findOneTanque(data.tanqueId); // escopado por tenant
       if (litros > Number(tanque.saldoAtual)) {
         throw new BadRequestException(
           `Saldo insuficiente no tanque "${tanque.nome}" (disponível: ${tanque.saldoAtual} L, solicitado: ${litros} L)`,
@@ -203,20 +209,21 @@ export class DieselService {
         consumo,
         safraId: data.safraId || null,
         observacao: data.observacao || null,
+        tenantId: this.tid(),
       }),
     );
   }
 
   async removeAbastecimento(id: string) {
-    const ab = await this.abastRepo.findOne({ where: { id } });
+    const ab = await this.abastRepo.findOne({ where: { id, tenantId: this.tid() } });
     if (!ab) throw new NotFoundException('Abastecimento não encontrado');
     if (ab.tanqueId) {
-      const tanque = await this.tanquesRepo.findOne({ where: { id: ab.tanqueId } });
+      const tanque = await this.tanquesRepo.findOne({ where: { id: ab.tanqueId, tenantId: this.tid() } });
       if (tanque) {
         tanque.saldoAtual = Number(tanque.saldoAtual) + Number(ab.litros);
         await this.tanquesRepo.save(tanque);
       }
     }
-    return this.abastRepo.delete(id);
+    return this.abastRepo.delete({ id, tenantId: this.tid() });
   }
 }

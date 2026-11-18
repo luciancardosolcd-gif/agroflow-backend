@@ -43,7 +43,7 @@ export class AuthService {
       ip,
     }).catch(() => {});
 
-    const payload = { sub: user.id, email: user.email, perfil: user.perfil };
+    const payload = { sub: user.id, email: user.email, perfil: user.perfil, isSuperAdmin: user.isSuperAdmin || false };
     const accessToken = this.jwtService.sign(payload, { expiresIn: '8h' });
     const refreshToken = this.jwtService.sign(payload, { expiresIn: '7d', secret: SECRET });
 
@@ -55,6 +55,7 @@ export class AuthService {
         nome: user.nome,
         email: user.email,
         perfil: user.perfil,
+        isSuperAdmin: user.isSuperAdmin || false,
         permissoes: user.permissoes || null,
       },
     };
@@ -66,7 +67,7 @@ export class AuthService {
       const user = await this.usersRepo.findOne({ where: { id: payload.sub } });
       if (!user || user.status !== 'ativo')
         throw new UnauthorizedException('Token inválido');
-      const newPayload = { sub: user.id, email: user.email, perfil: user.perfil };
+      const newPayload = { sub: user.id, email: user.email, perfil: user.perfil, isSuperAdmin: user.isSuperAdmin || false };
       const accessToken = this.jwtService.sign(newPayload, { expiresIn: '8h' });
       return { accessToken };
     } catch {

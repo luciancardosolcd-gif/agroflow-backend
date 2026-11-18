@@ -1,6 +1,7 @@
 import { Controller, Post, Body, HttpCode, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
+import { Public } from './public.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '../users/user.entity';
@@ -20,6 +21,7 @@ export class AuthController {
     private usersRepo: Repository<User>,
   ) {}
 
+  @Public()
   @Post('login')
   @HttpCode(200)
   @ApiOperation({ summary: 'Login' })
@@ -28,12 +30,14 @@ export class AuthController {
     return this.authService.login(dto.email, dto.senha, ip);
   }
 
+  @Public()
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Body('refreshToken') token: string) {
     return this.authService.refresh(token);
   }
 
+  @Public()
   @Post('register')
   @HttpCode(201)
   async register(@Body() dto: any) {
@@ -48,6 +52,7 @@ export class AuthController {
     return this.usersRepo.save(user);
   }
 
+  @Public()
   @Post('cadastro-visitante')
   @HttpCode(201)
   async cadastroVisitante(@Body() dto: any) {

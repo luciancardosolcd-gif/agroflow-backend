@@ -21,6 +21,7 @@ import { RegistrosClimaticosModule } from './registros-climaticos/registros-clim
 import { PerfisModule } from './perfis/perfis.module';
 import { EpisModule } from './epis/epis.module';
 import { DieselModule } from './diesel/diesel.module';
+import { TenantsModule } from './tenants/tenants.module';
 
 @Module({
   imports: [
@@ -70,6 +71,7 @@ import { DieselModule } from './diesel/diesel.module';
     PerfisModule,
     EpisModule,
     DieselModule,
+    TenantsModule,
   ],
 })
 export class AppModule {}

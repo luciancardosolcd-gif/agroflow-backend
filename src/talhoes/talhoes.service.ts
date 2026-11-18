@@ -1,33 +1,43 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Talhao } from './talhoes.entity';
+import { TenantContextService } from '../tenants/tenant-context.service';
 
 @Injectable()
 export class TalhoesService {
-  constructor(@InjectRepository(Talhao) private repo: Repository<Talhao>) {}
+  constructor(
+    @InjectRepository(Talhao) private repo: Repository<Talhao>,
+    private readonly ctx: TenantContextService,
+  ) {}
 
   findAll(propriedadeId?: string) {
-    if (propriedadeId) {
-      return this.repo.find({ where: { propriedade_id: propriedadeId } });
-    }
-    return this.repo.find();
+    const where: any = { tenantId: this.ctx.requireTenantId() };
+    if (propriedadeId) where.propriedade_id = propriedadeId;
+    return this.repo.find({ where });
   }
 
-  findOne(id: string) {
-    return this.repo.findOne({ where: { id } });
+  async findOne(id: string) {
+    const talhao = await this.repo.findOne({
+      where: { id, tenantId: this.ctx.requireTenantId() },
+    });
+    if (!talhao) throw new NotFoundException('Talhão não encontrado');
+    return talhao;
   }
 
   create(data: Partial<Talhao>) {
-    return this.repo.save(data);
+    return this.repo.save(this.repo.create({ ...data, tenantId: this.ctx.requireTenantId() }));
   }
 
   async update(id: string, data: Partial<Talhao>) {
-    await this.repo.update(id, data);
-    return this.repo.findOne({ where: { id } });
+    await this.findOne(id);
+    const { tenantId, ...rest } = data as any;
+    await this.repo.update({ id, tenantId: this.ctx.requireTenantId() } as any, rest);
+    return this.findOne(id);
   }
 
-  remove(id: string) {
-    return this.repo.delete(id);
+  async remove(id: string) {
+    await this.findOne(id);
+    return this.repo.delete({ id, tenantId: this.ctx.requireTenantId() } as any);
   }
 }

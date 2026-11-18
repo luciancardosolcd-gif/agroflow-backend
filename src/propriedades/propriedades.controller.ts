@@ -1,31 +1,19 @@
-import {
-  Controller, Get, Post, Put, Delete,
-  Body, Param, UseGuards, Request,
-} from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Param, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard, Roles } from '../auth/roles.guard';
 import { PropriedadesService } from './propriedades.service';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { User } from '../users/user.entity';
 
 @ApiTags('Propriedades')
 @ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('propriedades')
 export class PropriedadesController {
-  constructor(
-    private service: PropriedadesService,
-    @InjectRepository(User)
-    private usersRepo: Repository<User>,
-  ) {}
+  constructor(private service: PropriedadesService) {}
 
   @Get()
-async findAll(@Request() req: any) {
-  const userId = req.user.sub || req.user.userId;
-  const user = await this.usersRepo.findOne({ where: { id: userId } });
-  return this.service.findAll(user?.tenantId, req.user.perfil);
+  findAll() {
+    return this.service.findAll();
   }
 
   @Get(':id')
@@ -51,4 +39,3 @@ async findAll(@Request() req: any) {
     return this.service.remove(id);
   }
 }
-   

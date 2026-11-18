@@ -1,6 +1,6 @@
 import {
   Controller, Get, Post, Put, Delete,
-  Body, Param, Query, UseGuards, Request, HttpCode, HttpStatus,
+  Body, Param, Query, UseGuards, HttpCode, HttpStatus,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { CotacoesInsumosService } from './cotacoes-insumos.service';
@@ -13,8 +13,8 @@ export class CotacoesInsumosController {
   constructor(private readonly service: CotacoesInsumosService) {}
 
   @Post()
-  create(@Body() dto: CreateCotacaoInsumoDto, @Request() req: any) {
-    return this.service.create(dto, req.user?.id);
+  create(@Body() dto: CreateCotacaoInsumoDto) {
+    return this.service.create(dto);
   }
 
   @Get()
@@ -26,14 +26,13 @@ export class CotacoesInsumosController {
     @Query('moeda') moeda?: Moeda,
     @Query('data_inicio') data_inicio?: string,
     @Query('data_fim') data_fim?: string,
-    @Query('fazendaId') fazendaId?: string,
   ) {
-    return this.service.findAll({ empresa, segmento, produto, principio_ativo, moeda, data_inicio, data_fim, fazendaId });
+    return this.service.findAll({ empresa, segmento, produto, principio_ativo, moeda, data_inicio, data_fim });
   }
 
   @Get('dashboard')
-  getDashboard(@Query('fazendaId') fazendaId?: string) {
-    return this.service.getDashboard(fazendaId);
+  getDashboard() {
+    return this.service.getDashboard();
   }
 
   @Get('comparar')
@@ -42,18 +41,18 @@ export class CotacoesInsumosController {
   }
 
   @Get('graficos/segmentos')
-  getPrecoPorSegmento(@Query('fazendaId') fazendaId?: string) {
-    return this.service.getPrecoPorSegmento(fazendaId);
+  getPrecoPorSegmento() {
+    return this.service.getPrecoPorSegmento();
   }
 
   @Get('graficos/ranking-empresas')
-  getRankingEmpresas(@Query('fazendaId') fazendaId?: string) {
-    return this.service.getRankingEmpresas(fazendaId);
+  getRankingEmpresas() {
+    return this.service.getRankingEmpresas();
   }
 
   @Get('graficos/evolucao')
-  getEvolucao(@Query('dias') dias?: string, @Query('fazendaId') fazendaId?: string) {
-    return this.service.getEvolucaoPrecos(dias ? parseInt(dias) : 30, fazendaId);
+  getEvolucao(@Query('dias') dias?: string) {
+    return this.service.getEvolucaoPrecos(dias ? parseInt(dias) : 30);
   }
 
   @Get(':id')
@@ -71,5 +70,4 @@ export class CotacoesInsumosController {
   remove(@Param('id') id: string) {
     return this.service.remove(id);
   }
-} 
- 
+}

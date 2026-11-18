@@ -1,32 +1,36 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Repository, Between, ILike } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, ILike, IsNull } from 'typeorm';
 import { CotacaoInsumo, Segmento, Moeda } from './cotacao-insumo.entity';
 import { CreateCotacaoInsumoDto } from './dto/create-cotacao-insumo.dto';
+import { TenantContextService } from '../tenants/tenant-context.service';
 
 @Injectable()
 export class CotacoesInsumosService {
   constructor(
     @InjectRepository(CotacaoInsumo)
     private readonly repo: Repository<CotacaoInsumo>,
+    private readonly ctx: TenantContextService,
   ) {}
 
-  async create(dto: CreateCotacaoInsumoDto, usuarioId: string): Promise<CotacaoInsumo> {    
-    const cotacao = this.repo.create({ ...dto, usuario_id: usuarioId });
-    return this.repo.save(cotacao);
+  private tid() {
+    return this.ctx.requireTenantId();
+  }
+
+  async create(dto: CreateCotacaoInsumoDto): Promise<CotacaoInsumo> {
+    const cotacao = this.repo.create({
+      ...dto,
+      usuario_id: this.ctx.userId || undefined,
+      tenantId: this.tid(),
+    } as any);
+    return this.repo.save(cotacao) as any;
   }
 
   async findAll(filters?: {
-    empresa?: string;
-    segmento?: Segmento;
-    produto?: string;
-    principio_ativo?: string;
-    moeda?: Moeda;
-    data_inicio?: string;
-    data_fim?: string;
-    fazendaId?: string;
+    empresa?: string; segmento?: Segmento; produto?: string;
+    principio_ativo?: string; moeda?: Moeda; data_inicio?: string; data_fim?: string;
   }): Promise<CotacaoInsumo[]> {
-    const base: any = {};
+    const base: any = { tenantId: this.tid() };
     if (filters?.empresa) base.empresa = ILike(`%${filters.empresa}%`);
     if (filters?.segmento) base.segmento = filters.segmento;
     if (filters?.produto) base.produto_comercial = ILike(`%${filters.produto}%`);
@@ -35,29 +39,19 @@ export class CotacoesInsumosService {
     if (filters?.data_inicio && filters?.data_fim) {
       base.data_cotacao = Between(filters.data_inicio, filters.data_fim);
     }
-
-    if (filters?.fazendaId) {
-      return this.repo.find({
-        where: [
-          { ...base, fazenda_id: filters.fazendaId },
-          { ...base, fazenda_id: IsNull() },
-        ],
-        order: { created_at: 'DESC' },
-      });
-    }
-
     return this.repo.find({ where: base, order: { created_at: 'DESC' } });
   }
 
   async findOne(id: string): Promise<CotacaoInsumo> {
-    const cotacao = await this.repo.findOne({ where: { id } });
+    const cotacao = await this.repo.findOne({ where: { id, tenantId: this.tid() } });
     if (!cotacao) throw new NotFoundException('Cotação não encontrada');
     return cotacao;
   }
 
   async update(id: string, dto: Partial<CreateCotacaoInsumoDto>): Promise<CotacaoInsumo> {
     const cotacao = await this.findOne(id);
-    Object.assign(cotacao, dto);
+    const { tenantId, ...rest } = dto as any;
+    Object.assign(cotacao, rest);
     return this.repo.save(cotacao);
   }
 
@@ -66,37 +60,28 @@ export class CotacoesInsumosService {
     await this.repo.remove(cotacao);
   }
 
-  async getDashboard(fazendaId?: string) {
-    let todas: CotacaoInsumo[];
-    if (fazendaId) {
-      todas = await this.repo.find({
-        where: [{ fazenda_id: fazendaId }, { fazenda_id: IsNull() }],
-        order: { created_at: 'DESC' },
-      });
-    } else {
-      todas = await this.repo.find({ order: { created_at: 'DESC' } });
-    }
+  private findScoped(extra: any = {}) {
+    return this.repo.find({ where: { tenantId: this.tid(), ...extra }, order: { created_at: 'DESC' } });
+  }
 
+  async getDashboard() {
+    const todas = await this.findScoped();
     const totalEmpresas = new Set(todas.map((c) => c.empresa)).size;
     const totalProdutos = new Set(todas.map((c) => c.produto_comercial)).size;
     const totalPrincipios = new Set(todas.filter((c) => c.principio_ativo).map((c) => c.principio_ativo)).size;
     const precosBRL = todas.filter((c) => c.moeda === Moeda.REAL && c.preco_unitario > 0).map((c) => Number(c.preco_unitario));
     const menorCotacao = precosBRL.length ? Math.min(...precosBRL) : 0;
     const maiorCotacao = precosBRL.length ? Math.max(...precosBRL) : 0;
-    const economiaPotencial = maiorCotacao - menorCotacao;
-    const ultimaAtualizacao = todas[0]?.created_at ?? null;
-
     return {
-      menorCotacao, maiorCotacao, economiaPotencial,
-      totalEmpresas, totalProdutos,
-      totalPrincipiosAtivos: totalPrincipios,
-      ultimaAtualizacao, totalCotacoes: todas.length,
+      menorCotacao, maiorCotacao, economiaPotencial: maiorCotacao - menorCotacao,
+      totalEmpresas, totalProdutos, totalPrincipiosAtivos: totalPrincipios,
+      ultimaAtualizacao: todas[0]?.created_at ?? null, totalCotacoes: todas.length,
     };
   }
 
   async comparar(principioAtivo: string) {
     const cotacoes = await this.repo.find({
-      where: { principio_ativo: ILike(`%${principioAtivo}%`) },
+      where: { tenantId: this.tid(), principio_ativo: ILike(`%${principioAtivo}%`) },
       order: { preco_unitario: 'ASC' },
     });
     if (!cotacoes.length) return { principioAtivo, cotacoes: [], resumo: null };
@@ -104,91 +89,55 @@ export class CotacoesInsumosService {
     const menor = Math.min(...precos);
     const maior = Math.max(...precos);
     const media = precos.reduce((a, b) => a + b, 0) / precos.length;
-    const diferencaPercent = maior > 0 ? ((maior - menor) / maior) * 100 : 0;
     return {
       principioAtivo, cotacoes,
       resumo: {
         menorPreco: menor, maiorPreco: maior, precoMedio: media,
-        diferencaPercentual: diferencaPercent,
+        diferencaPercentual: maior > 0 ? ((maior - menor) / maior) * 100 : 0,
         totalEmpresas: new Set(cotacoes.map((c) => c.empresa)).size,
       },
     };
   }
 
-  async getPrecoPorSegmento(fazendaId?: string) {
-    let cotacoes: CotacaoInsumo[];
-    if (fazendaId) {
-      cotacoes = await this.repo.find({
-        where: [{ fazenda_id: fazendaId }, { fazenda_id: IsNull() }],
-      });
-    } else {
-      cotacoes = await this.repo.find();
-    }
+  async getPrecoPorSegmento() {
+    const cotacoes = await this.findScoped();
     const por: Record<string, number[]> = {};
     for (const c of cotacoes) {
-      if (!por[c.segmento]) por[c.segmento] = [];
-      por[c.segmento].push(Number(c.preco_unitario));
+      (por[c.segmento] ||= []).push(Number(c.preco_unitario));
     }
     return Object.entries(por).map(([segmento, precos]) => ({
-      segmento,
-      mediaPreco: precos.reduce((a, b) => a + b, 0) / precos.length,
-      total: precos.length,
+      segmento, mediaPreco: precos.reduce((a, b) => a + b, 0) / precos.length, total: precos.length,
     }));
   }
 
-  async getRankingEmpresas(fazendaId?: string) {
-    let cotacoes: CotacaoInsumo[];
-    if (fazendaId) {
-      cotacoes = await this.repo.find({
-        where: [{ fazenda_id: fazendaId }, { fazenda_id: IsNull() }],
-      });
-    } else {
-      cotacoes = await this.repo.find();
-    }
-    const empresaMap: Record<string, { precos: number[]; total: number }> = {};
+  async getRankingEmpresas() {
+    const cotacoes = await this.findScoped();
+    const map: Record<string, { precos: number[]; total: number }> = {};
     for (const c of cotacoes) {
-      if (!empresaMap[c.empresa]) empresaMap[c.empresa] = { precos: [], total: 0 };
-      empresaMap[c.empresa].precos.push(Number(c.preco_unitario));
-      empresaMap[c.empresa].total++;
+      (map[c.empresa] ||= { precos: [], total: 0 });
+      map[c.empresa].precos.push(Number(c.preco_unitario));
+      map[c.empresa].total++;
     }
-    return Object.entries(empresaMap)
-      .map(([empresa, data]) => ({
-        empresa,
-        mediaPreco: data.precos.reduce((a, b) => a + b, 0) / data.precos.length,
-        totalCotacoes: data.total,
-      }))
+    return Object.entries(map)
+      .map(([empresa, d]) => ({ empresa, mediaPreco: d.precos.reduce((a, b) => a + b, 0) / d.precos.length, totalCotacoes: d.total }))
       .sort((a, b) => a.mediaPreco - b.mediaPreco)
       .slice(0, 5);
   }
 
-  async getEvolucaoPrecos(dias: number = 30, fazendaId?: string) {
+  async getEvolucaoPrecos(dias = 30) {
     const dataInicio = new Date();
     dataInicio.setDate(dataInicio.getDate() - dias);
-    const dataFim = new Date();
-    let cotacoes: CotacaoInsumo[];
-    if (fazendaId) {
-      cotacoes = await this.repo.find({
-        where: [
-          { fazenda_id: fazendaId, created_at: Between(dataInicio, dataFim) as any },
-          { fazenda_id: IsNull(), created_at: Between(dataInicio, dataFim) as any },
-        ],
-        order: { created_at: 'ASC' },
-      });
-    } else {
-      cotacoes = await this.repo.find({
-        where: { created_at: Between(dataInicio, dataFim) as any },
-        order: { created_at: 'ASC' },
-      });
-    }
+    const cotacoes = await this.repo.find({
+      where: { tenantId: this.tid(), created_at: Between(dataInicio, new Date()) as any },
+      order: { created_at: 'ASC' },
+    });
     const porDia: Record<string, number[]> = {};
     for (const c of cotacoes) {
       const dia = new Date(c.created_at).toISOString().split('T')[0];
-      if (!porDia[dia]) porDia[dia] = [];
-      porDia[dia].push(Number(c.preco_unitario));
+      (porDia[dia] ||= []).push(Number(c.preco_unitario));
     }
     return Object.entries(porDia).map(([data, precos]) => ({
-      data,
-      mediaPreco: precos.reduce((a, b) => a + b, 0) / precos.length,
+      data, mediaPreco: precos.reduce((a, b) => a + b, 0) / precos.length,
     }));
   }
 

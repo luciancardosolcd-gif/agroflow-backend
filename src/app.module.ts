@@ -42,10 +42,12 @@ import { PlatformModule } from './platform/platform.module';
             dbUrl.hostname === 'localhost' || dbUrl.hostname === '127.0.0.1'
               ? false
               : { rejectUnauthorized: false },
-          synchronize: true,
+          // Schema evolui por MIGRATIONS (npm run migration:run), nunca por synchronize.
+          synchronize: false,
           logging: false,
           schema: 'public',
           entities: [__dirname + '/**/*.entity{.ts,.js}'],
+          migrations: [__dirname + '/migrations/*{.ts,.js}'],
           retryAttempts: 30,
           retryDelay: 5000,
         };

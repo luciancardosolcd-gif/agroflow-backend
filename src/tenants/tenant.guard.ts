@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Membership } from './membership.entity';
+import { Tenant } from './tenant.entity';
 import { IS_PUBLIC_KEY } from '../auth/public.decorator';
 
 /**
@@ -16,6 +17,7 @@ export class TenantGuard implements CanActivate {
   constructor(
     private reflector: Reflector,
     @InjectRepository(Membership) private memberships: Repository<Membership>,
+    @InjectRepository(Tenant) private tenants: Repository<Tenant>,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -58,6 +60,12 @@ export class TenantGuard implements CanActivate {
       const requested = req.headers['x-tenant-id'];
       ativa = ativas.find((m) => m.tenantId === requested);
       if (!ativa) throw new ForbiddenException('Fazenda ativa não informada ou inválida.');
+    }
+
+    // A fazenda precisa estar ativa (suspensa/cancelada bloqueia o acesso).
+    const tenant = await this.tenants.findOne({ where: { id: ativa.tenantId } });
+    if (!tenant || tenant.status !== 'ativo') {
+      throw new ForbiddenException('Esta fazenda está suspensa ou inativa. Fale com o suporte.');
     }
 
     req.tenantContext = {

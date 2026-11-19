@@ -1,28 +1,16 @@
-import { Controller, Get, Post, Put, Patch, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Post, Put, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
+import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { CategoriasService } from './categorias.service';
 import { CriarCategoriaDto, AtualizarCategoriaDto } from './categorias.dto';
 import { RolesGuard, Roles } from '../auth/roles.guard';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { User } from '../users/user.entity';
-import { Propriedade } from '../propriedades/propriedade.entity';
-
-const ACESSO_TOTAL = ['luciancardoso@agroflow.com', 'admin01@agroflow.com'];
 
 @ApiTags('Categorias Financeiras')
 @ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('categorias-financeiras')
 export class CategoriasController {
-  constructor(
-    private readonly service: CategoriasService,
-    @InjectRepository(User)
-    private usersRepo: Repository<User>,
-    @InjectRepository(Propriedade)
-    private propriedadesRepo: Repository<Propriedade>,
-  ) {}
+  constructor(private readonly service: CategoriasService) {}
 
   @Get('arvore')
   listarArvore() {
@@ -41,20 +29,13 @@ export class CategoriasController {
   }
 
   @Get('resumo-dashboard')
-async resumoDashboard(
-  @Query('startDate') startDate?: string,
-  @Query('endDate') endDate?: string,
-  @Query('fazendaId') fazendaId?: string,
-  @Query('safraId') safraId?: string,
-  @Request() req?: any,
-) {
-  const userId = req.user.sub || req.user.userId;
-  const user = await this.usersRepo.findOne({ where: { id: userId } });
-  if (user?.tenantId && !(user?.perfil === 'admin' && !user?.tenantId)) {
-    const prop = await this.propriedadesRepo.findOne({ where: { tenantId: user.tenantId } });
-    fazendaId = prop?.id || 'none';
-  }
-  return this.service.getDashboard({ startDate, endDate, fazendaId, safraId });
+  resumoDashboard(
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+    @Query('fazendaId') fazendaId?: string,
+    @Query('safraId') safraId?: string,
+  ) {
+    return this.service.getDashboard({ startDate, endDate, fazendaId, safraId });
   }
 
   @Get(':id')

@@ -1,27 +1,27 @@
-import { Injectable, OnModuleInit, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Like } from 'typeorm';
 import { FinancialCategory } from './financial-category.entity';
 import { Financeiro } from '../financeiro/financeiro.entity';
 import { CriarCategoriaDto, AtualizarCategoriaDto } from './categorias.dto';
+import { TenantContextService } from '../tenants/tenant-context.service';
 
 @Injectable()
-export class CategoriasService implements OnModuleInit {
+export class CategoriasService {
   constructor(
     @InjectRepository(FinancialCategory)
     private readonly repo: Repository<FinancialCategory>,
     @InjectRepository(Financeiro)
     private readonly financeiroRepo: Repository<Financeiro>,
+    private readonly ctx: TenantContextService,
   ) {}
 
-  async onModuleInit() {
-    const count = await this.repo.count();
-    if (count === 0) {
-      await this.seedCategorias();
-    }
+  private tid() {
+    return this.ctx.requireTenantId();
   }
 
-  private async seedCategorias() {
+  // Semeia o plano de contas padrão para um tenant (chamado no onboarding da fazenda).
+  async seedParaTenant(tenantId: string) {
     const seeds = [
       { code: '3', name: 'Receitas', type: 'sintetica', nature: 'receita', level: 1, allowEntries: false, color: '#22c55e', sortOrder: 1 },
       { code: '3.1', name: 'Receita Bruta de Vendas', type: 'sintetica', nature: 'receita', level: 2, allowEntries: false, color: '#16a34a', sortOrder: 1 },
@@ -76,7 +76,7 @@ export class CategoriasService implements OnModuleInit {
 
     const saved: Record<string, FinancialCategory> = {};
     for (const seed of seeds) {
-      const entity = this.repo.create({ ...seed } as any);
+      const entity = this.repo.create({ ...seed, tenantId } as any);
       saved[seed.code] = await this.repo.save(entity) as unknown as FinancialCategory;
     }
 
@@ -92,7 +92,7 @@ export class CategoriasService implements OnModuleInit {
   }
 
   async listarArvore() {
-    const todas = await this.repo.find({ order: { sortOrder: 'ASC', code: 'ASC' } });
+    const todas = await this.repo.find({ where: { tenantId: this.tid() }, order: { sortOrder: 'ASC', code: 'ASC' } });
     return this.construirArvore(todas, null);
   }
 
@@ -103,27 +103,28 @@ export class CategoriasService implements OnModuleInit {
   }
 
   async listarAnaliticas() {
-    return this.repo.find({ where: { type: 'analitica', active: true }, order: { code: 'ASC' } });
+    return this.repo.find({ where: { type: 'analitica', active: true, tenantId: this.tid() }, order: { code: 'ASC' } });
   }
 
   async buscar(termo: string) {
+    const tid = this.tid();
     return this.repo.find({
       where: [
-        { name: Like(`%${termo}%`), active: true },
-        { code: Like(`%${termo}%`), active: true },
+        { name: Like(`%${termo}%`), active: true, tenantId: tid },
+        { code: Like(`%${termo}%`), active: true, tenantId: tid },
       ],
       order: { code: 'ASC' },
     });
   }
 
   async buscarPorId(id: string) {
-    const cat = await this.repo.findOne({ where: { id }, relations: ['parent', 'mainCategory'] });
+    const cat = await this.repo.findOne({ where: { id, tenantId: this.tid() }, relations: ['parent', 'mainCategory'] });
     if (!cat) throw new NotFoundException('Categoria não encontrada');
     return cat;
   }
 
   async buscarPorCodigo(code: string) {
-    return this.repo.findOne({ where: { code } });
+    return this.repo.findOne({ where: { code, tenantId: this.tid() } });
   }
 
   async criar(dto: CriarCategoriaDto) {
@@ -140,7 +141,7 @@ export class CategoriasService implements OnModuleInit {
       if (main) mainCategoryId = main.id;
     }
     const allowEntries = dto.type === 'analitica';
-    const entity = this.repo.create({ ...dto, parentId, mainCategoryId, level, allowEntries });
+    const entity = this.repo.create({ ...dto, parentId, mainCategoryId, level, allowEntries, tenantId: this.tid() });
     return this.repo.save(entity);
   }
 
@@ -157,8 +158,9 @@ export class CategoriasService implements OnModuleInit {
   }
 
  async getDashboard(filters: { startDate?: string; endDate?: string; fazendaId?: string; safraId?: string }) {
+    const tid = this.tid();
     const mainCats = await this.repo.find({
-      where: { level: 2, active: true },
+      where: { level: 2, active: true, tenantId: tid },
       order: { sortOrder: 'ASC' },
     });
 
@@ -166,7 +168,8 @@ export class CategoriasService implements OnModuleInit {
       mainCats.map(async (mainCat) => {
         const subCats = await this.repo
           .createQueryBuilder('c')
-          .where('c.parentId = :id OR c.id = :id', { id: mainCat.id })
+          .where('(c.parentId = :id OR c.id = :id)', { id: mainCat.id })
+          .andWhere('c."tenantId" = :tid', { tid })
           .getMany();
 
         const allIds = new Set<string>();
@@ -177,6 +180,7 @@ export class CategoriasService implements OnModuleInit {
           const children = await this.repo
             .createQueryBuilder('c')
             .where('c.parentId = :id', { id: cat.id })
+            .andWhere('c."tenantId" = :tid', { tid })
             .getMany();
           queue.push(...children);
         }
@@ -187,7 +191,8 @@ export class CategoriasService implements OnModuleInit {
           .createQueryBuilder('f')
           .select('SUM(ABS(f.valor))', 'total')
           .addSelect('COUNT(f.id)', 'qtd')
-          .where('f.financial_category_id::uuid IN (:...ids)', { ids: subIds });
+          .where('f.financial_category_id::uuid IN (:...ids)', { ids: subIds })
+          .andWhere('f."tenantId" = :tid', { tid });
 
         if (filters.startDate) qb.andWhere('f.data >= :start', { start: filters.startDate });
         if (filters.endDate)   qb.andWhere('f.data <= :end',   { end: filters.endDate });

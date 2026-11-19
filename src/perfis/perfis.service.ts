@@ -1,7 +1,8 @@
-import { Injectable, OnModuleInit, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PerfilAcesso } from './perfil.entity';
+import { TenantContextService } from '../tenants/tenant-context.service';
 
 // Módulos reais do AgroFlow (mesma lista usada no frontend)
 const MODULOS = [
@@ -25,18 +26,15 @@ const TODOS_FULL = MODULOS.reduce((acc, m) => {
 }, {} as Record<string, Acoes>);
 
 @Injectable()
-export class PerfisService implements OnModuleInit {
+export class PerfisService {
   constructor(
     @InjectRepository(PerfilAcesso)
     private readonly repo: Repository<PerfilAcesso>,
+    private readonly ctx: TenantContextService,
   ) {}
 
-  async onModuleInit() {
-    const count = await this.repo.count();
-    if (count === 0) await this.seed();
-  }
-
-  private async seed() {
+  // Semeia os perfis padrão para um tenant específico (chamado no onboarding da fazenda).
+  async seedParaTenant(tenantId: string) {
     const seeds: Partial<PerfilAcesso>[] = [
       {
         nome: 'Proprietário',
@@ -110,24 +108,25 @@ export class PerfisService implements OnModuleInit {
     ];
 
     for (const seed of seeds) {
-      await this.repo.save(this.repo.create({ ...seed, tipo: 'padrao', status: 'ativo' }));
+      await this.repo.save(this.repo.create({ ...seed, tipo: 'padrao', status: 'ativo', tenantId }));
     }
   }
 
   findAll(status?: string) {
-    const where = status ? { status } : {};
+    const where: any = { tenantId: this.ctx.requireTenantId() };
+    if (status) where.status = status;
     return this.repo.find({ where, order: { tipo: 'ASC', nome: 'ASC' } });
   }
 
   async findOne(id: string) {
-    const perfil = await this.repo.findOne({ where: { id } });
+    const perfil = await this.repo.findOne({ where: { id, tenantId: this.ctx.requireTenantId() } });
     if (!perfil) throw new NotFoundException('Perfil de acesso não encontrado');
     return perfil;
   }
 
   create(data: Partial<PerfilAcesso>) {
-    // Perfis criados pelo usuário são sempre personalizados
-    return this.repo.save(this.repo.create({ ...data, tipo: 'personalizado' }));
+    // Perfis criados pelo usuário são sempre personalizados, no tenant atual
+    return this.repo.save(this.repo.create({ ...data, tipo: 'personalizado', tenantId: this.ctx.requireTenantId() }));
   }
 
   async update(id: string, data: Partial<PerfilAcesso>) {
@@ -135,7 +134,7 @@ export class PerfisService implements OnModuleInit {
     if (perfil.tipo === 'padrao') {
       throw new BadRequestException('Perfis padrão não podem ser editados. Use "Copiar" para criar um personalizado.');
     }
-    const { tipo, ...rest } = data; // não permite trocar o tipo
+    const { tipo, tenantId, ...rest } = data as any; // não permite trocar tipo/tenant
     return this.repo.save(this.repo.merge(perfil, rest));
   }
 
@@ -144,6 +143,6 @@ export class PerfisService implements OnModuleInit {
     if (perfil.tipo === 'padrao') {
       throw new BadRequestException('Perfis padrão não podem ser excluídos.');
     }
-    return this.repo.delete(id);
+    return this.repo.delete({ id, tenantId: this.ctx.requireTenantId() });
   }
 }

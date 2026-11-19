@@ -1,51 +1,46 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Financeiro } from './financeiro.entity';
+import { TenantContextService } from '../tenants/tenant-context.service';
 
 @Injectable()
 export class FinanceiroService {
   constructor(
     @InjectRepository(Financeiro)
     private repo: Repository<Financeiro>,
+    private readonly ctx: TenantContextService,
   ) {}
 
-  // Filtra por fazenda específica usando query builder (evita problema de case-sensitivity do TypeORM) 
+  // Sempre escopado pelo tenant. fazendaId é um sub-filtro opcional (qual propriedade).
   findAll(fazendaId?: string) {
-    if (fazendaId && fazendaId !== 'none') {
-      return this.repo
-        .createQueryBuilder('f')
-        .where('f."fazendaId" = :fazendaId', { fazendaId })
-        .orderBy('f.data', 'DESC')
-        .getMany();
-    }
-    return [];
-  }
-
-  // Retorna todos (para admin sem filtro)
-  findAllWithoutFilter() {
-    return this.repo
+    const qb = this.repo
       .createQueryBuilder('f')
-      .orderBy('f.data', 'DESC')
-      .getMany();
+      .where('f."tenantId" = :tid', { tid: this.ctx.requireTenantId() });
+    if (fazendaId && fazendaId !== 'none') {
+      qb.andWhere('f."fazendaId" = :fazendaId', { fazendaId });
+    }
+    return qb.orderBy('f.data', 'DESC').getMany();
   }
 
-  findOne(id: string) {
-    return this.repo.findOne({ where: { id } });
+  async findOne(id: string) {
+    const f = await this.repo.findOne({ where: { id, tenantId: this.ctx.requireTenantId() } });
+    if (!f) throw new NotFoundException('Lançamento não encontrado');
+    return f;
   }
 
   create(data: Partial<Financeiro>) {
-    return this.repo.save(data);
+    return this.repo.save({ ...data, tenantId: this.ctx.requireTenantId() });
   }
 
   async update(id: string, data: Partial<Financeiro>) {
-    const existing = await this.repo.findOne({ where: { id } });
-    if (!existing) throw new Error('Lançamento não encontrado');
-    const updated = this.repo.merge(existing, data);
-    return this.repo.save(updated);
+    const existing = await this.findOne(id);
+    const { tenantId, ...rest } = data as any;
+    return this.repo.save(this.repo.merge(existing, rest));
   }
 
-  remove(id: string) {
-    return this.repo.delete(id);
+  async remove(id: string) {
+    await this.findOne(id);
+    return this.repo.delete({ id, tenantId: this.ctx.requireTenantId() });
   }
 }

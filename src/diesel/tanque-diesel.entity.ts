@@ -14,6 +14,13 @@ export class TanqueDiesel {
   @Column()
   nome: string;
 
+  /** Combustível que o tanque armazena (ref. catálogo de combustíveis) */
+  @Column({ nullable: true })
+  combustivelId: string;
+
+  @Column({ nullable: true })
+  combustivelNome: string;
+
   @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
   capacidade: number;
 

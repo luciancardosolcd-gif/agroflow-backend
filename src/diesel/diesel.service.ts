@@ -4,7 +4,10 @@ import { Repository } from 'typeorm';
 import { TanqueDiesel } from './tanque-diesel.entity';
 import { CompraDiesel } from './compra-diesel.entity';
 import { Abastecimento } from './abastecimento.entity';
+import { Combustivel } from './combustivel.entity';
 import { TenantContextService } from '../tenants/tenant-context.service';
+
+const COMBUSTIVEIS_PADRAO = ['Diesel S-500', 'Diesel S-10', 'Gasolina', 'Etanol', 'Arla 32'];
 
 @Injectable()
 export class DieselService {
@@ -15,6 +18,8 @@ export class DieselService {
     private comprasRepo: Repository<CompraDiesel>,
     @InjectRepository(Abastecimento)
     private abastRepo: Repository<Abastecimento>,
+    @InjectRepository(Combustivel)
+    private combustiveisRepo: Repository<Combustivel>,
     private readonly ctx: TenantContextService,
   ) {}
 
@@ -22,9 +27,65 @@ export class DieselService {
     return this.ctx.requireTenantId();
   }
 
+  // ───────── Combustíveis (catálogo) ─────────
+  async findAllCombustiveis() {
+    const tid = this.tid();
+    let lista = await this.combustiveisRepo.find({ where: { tenantId: tid }, order: { nome: 'ASC' } });
+    // Semeia os combustíveis padrão na primeira vez (por fazenda)
+    if (lista.length === 0) {
+      await this.combustiveisRepo.save(
+        COMBUSTIVEIS_PADRAO.map((nome) => this.combustiveisRepo.create({ nome, tenantId: tid })),
+      );
+      lista = await this.combustiveisRepo.find({ where: { tenantId: tid }, order: { nome: 'ASC' } });
+    }
+    return lista;
+  }
+
+  createCombustivel(data: any) {
+    if (!data.nome?.trim()) throw new BadRequestException('Informe o nome do combustível');
+    return this.combustiveisRepo.save(this.combustiveisRepo.create({ nome: data.nome.trim(), tenantId: this.tid() }));
+  }
+
+  async removeCombustivel(id: string) {
+    const c = await this.combustiveisRepo.findOne({ where: { id, tenantId: this.tid() } });
+    if (!c) throw new NotFoundException('Combustível não encontrado');
+    const emUso = await this.tanquesRepo.count({ where: { tenantId: this.tid(), combustivelId: id } });
+    if (emUso > 0) throw new ConflictException('Há tanques usando este combustível. Remova o vínculo antes de excluir.');
+    return this.combustiveisRepo.delete({ id, tenantId: this.tid() });
+  }
+
+  // Custo médio ponderado (R$/L) de cada tanque, a partir das entradas precificadas
+  private async custoMedioPorTanque(): Promise<Record<string, number>> {
+    const raw = await this.comprasRepo
+      .createQueryBuilder('c')
+      .select('c.tanqueId', 'tanqueId')
+      .addSelect('SUM(CAST(c."valorTotal" AS DECIMAL))', 'valor')
+      .addSelect('SUM(CAST(c.litros AS DECIMAL))', 'litros')
+      .where('c.tenantId = :tid', { tid: this.tid() })
+      .andWhere('c."valorTotal" IS NOT NULL')
+      .groupBy('c.tanqueId')
+      .getRawMany();
+    const map: Record<string, number> = {};
+    for (const r of raw) {
+      const litros = Number(r.litros);
+      if (litros > 0) map[r.tanqueId] = Number(r.valor) / litros;
+    }
+    return map;
+  }
+
+  async custoMedioDoTanque(tanqueId: string): Promise<number | null> {
+    const map = await this.custoMedioPorTanque();
+    return map[tanqueId] ?? null;
+  }
+
   // ───────── Tanques ─────────
-  findAllTanques() {
-    return this.tanquesRepo.find({ where: { tenantId: this.tid() }, order: { nome: 'ASC' } });
+  async findAllTanques() {
+    const [tanques, custos] = await Promise.all([
+      this.tanquesRepo.find({ where: { tenantId: this.tid() }, order: { nome: 'ASC' } }),
+      this.custoMedioPorTanque(),
+    ]);
+    // Anexa o custo médio (R$/L) derivado das entradas
+    return tanques.map((t) => ({ ...t, custoMedio: custos[t.id] ?? null }));
   }
 
   async findOneTanque(id: string) {
@@ -172,6 +233,9 @@ export class DieselService {
     }
 
     let tanque: TanqueDiesel | null = null;
+    // Custo do abastecimento é DERIVADO do custo médio das entradas do tanque,
+    // não é mais digitado manualmente (se entrou a R$6,10/L, cada litro que sai custa R$6,10).
+    let precoLitro: number | null = null;
     if (data.tanqueId) {
       tanque = await this.findOneTanque(data.tanqueId); // escopado por tenant
       if (litros > Number(tanque.saldoAtual)) {
@@ -179,17 +243,12 @@ export class DieselService {
           `Saldo insuficiente no tanque "${tanque.nome}" (disponível: ${tanque.saldoAtual} L, solicitado: ${litros} L)`,
         );
       }
+      precoLitro = await this.custoMedioDoTanque(tanque.id);
       tanque.saldoAtual = Number(tanque.saldoAtual) - litros;
       await this.tanquesRepo.save(tanque);
     }
 
-    const precoLitro = data.precoLitro != null && data.precoLitro !== '' ? Number(data.precoLitro) : null;
-    const valorTotal =
-      data.valorTotal != null && data.valorTotal !== ''
-        ? Number(data.valorTotal)
-        : precoLitro != null
-        ? Number((litros * precoLitro).toFixed(2))
-        : null;
+    const valorTotal = precoLitro != null ? Number((litros * precoLitro).toFixed(2)) : null;
 
     const consumo = await this.calcularConsumo(data.maquinarioId, medidor, litros);
 

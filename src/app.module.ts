@@ -25,6 +25,7 @@ import { TenantsModule } from './tenants/tenants.module';
 import { PlatformModule } from './platform/platform.module';
 import { AtividadesModule } from './atividades/atividades.module';
 import { ProducaoModule } from './producao/producao.module';
+import { PatrimonioModule } from './patrimonio/patrimonio.module';
 
 @Module({
   imports: [
@@ -80,6 +81,7 @@ import { ProducaoModule } from './producao/producao.module';
     PlatformModule,
     AtividadesModule,
     ProducaoModule,
+    PatrimonioModule,
   ],
 })
 export class AppModule {}

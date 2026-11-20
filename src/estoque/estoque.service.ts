@@ -155,6 +155,12 @@ export class EstoqueService extends TenantScopedService<Estoque> {
     await this.movRepo.delete({ tenantId: tid, atividadeId });
   }
 
+  /** Remove todas as movimentações geradas por baixa de uma manutenção */
+  async removeMovimentacoesPorManutencao(manutencaoId: string) {
+    const tid = this.ctx.requireTenantId();
+    await this.movRepo.delete({ tenantId: tid, manutencaoId });
+  }
+
   async updateMovimentacao(id: string, data: Partial<MovimentacaoEstoque>) {
     const mov = await this.movRepo.findOne({ where: { id, tenantId: this.ctx.requireTenantId() } });
     if (!mov) throw new NotFoundException('Movimentação não encontrada');

@@ -45,6 +45,10 @@ export class MovimentacaoEstoque {
   @Column({ nullable: true })
   atividadeId: string;
 
+  /** Quando a movimentação foi gerada por baixa de uma manutenção de patrimônio */
+  @Column({ nullable: true })
+  manutencaoId: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

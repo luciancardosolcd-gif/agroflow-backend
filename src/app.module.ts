@@ -23,6 +23,7 @@ import { EpisModule } from './epis/epis.module';
 import { DieselModule } from './diesel/diesel.module';
 import { TenantsModule } from './tenants/tenants.module';
 import { PlatformModule } from './platform/platform.module';
+import { AtividadesModule } from './atividades/atividades.module';
 
 @Module({
   imports: [
@@ -76,6 +77,7 @@ import { PlatformModule } from './platform/platform.module';
     DieselModule,
     TenantsModule,
     PlatformModule,
+    AtividadesModule,
   ],
 })
 export class AppModule {}

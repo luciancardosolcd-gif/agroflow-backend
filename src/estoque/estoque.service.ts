@@ -126,6 +126,10 @@ export class EstoqueService extends TenantScopedService<Estoque> {
   }
 
   async createMovimentacao(data: Partial<MovimentacaoEstoque>) {
+    // Sanitiza: campos vazios → null para não quebrar o cálculo de saldo
+    if (!data.localOrigemId)  (data as any).localOrigemId  = null;
+    if (!data.localDestinoId) (data as any).localDestinoId = null;
+
     this.validarMovimentacao(data);
     const tid = this.ctx.requireTenantId();
 

@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Atividade, StatusAtividade } from './atividade.entity';
 import { TenantContextService } from '../tenants/tenant-context.service';
+import { EstoqueService } from '../estoque/estoque.service';
 
 @Injectable()
 export class AtividadesService {
@@ -10,6 +11,7 @@ export class AtividadesService {
     @InjectRepository(Atividade)
     private repo: Repository<Atividade>,
     private readonly ctx: TenantContextService,
+    private readonly estoque: EstoqueService,
   ) {}
 
   private tid() {
@@ -49,14 +51,18 @@ export class AtividadesService {
     const codigo = (Number(max?.max) || 0) + 1;
 
     const entity = this.repo.create({ ...data, tenantId: tid, codigo });
-    return this.repo.save(entity);
+    const saved = await this.repo.save(entity);
+    await this.sincronizarBaixaEstoque(saved);
+    return saved;
   }
 
   async update(id: string, data: Partial<Atividade>) {
     this.validar(data);
     const existing = await this.findOne(id);
     const { tenantId, codigo, ...rest } = data as any;
-    return this.repo.save(this.repo.merge(existing, rest));
+    const saved = await this.repo.save(this.repo.merge(existing, rest));
+    await this.sincronizarBaixaEstoque(saved);
+    return saved;
   }
 
   async updateStatus(id: string, status: StatusAtividade) {
@@ -65,12 +71,52 @@ export class AtividadesService {
       throw new BadRequestException('Status inválido');
     const a = await this.findOne(id);
     a.status = status;
-    return this.repo.save(a);
+    const saved = await this.repo.save(a);
+    await this.sincronizarBaixaEstoque(saved);
+    return saved;
   }
 
   async remove(id: string) {
     const a = await this.findOne(id);
+    // Devolve o estoque: remove as baixas automáticas geradas por esta atividade
+    await this.estoque.removeMovimentacoesPorAtividade(a.id);
     return this.repo.remove(a);
+  }
+
+  /**
+   * Mantém o estoque em sincronia com a atividade (idempotente):
+   * - remove qualquer baixa automática anterior desta atividade;
+   * - se a atividade estiver CONCLUÍDA, gera uma SAÍDA para cada insumo
+   *   vinculado ao catálogo (insumoId) com local e total válidos.
+   * Chamado em create/update/updateStatus. Reverter = sair de CONCLUÍDA e re-sincronizar.
+   */
+  private async sincronizarBaixaEstoque(atividade: Atividade) {
+    await this.estoque.removeMovimentacoesPorAtividade(atividade.id);
+
+    if (atividade.status !== 'CONCLUIDA') return;
+
+    const data = atividade.dataFim || atividade.dataInicio || new Date().toISOString().slice(0, 10);
+
+    for (const ins of atividade.insumos || []) {
+      if (!ins.insumoId || !ins.localEstoqueId) continue; // insumo de texto livre → sem baixa
+      const total = Number(ins.total);
+      if (!total || total <= 0) continue;
+
+      try {
+        await this.estoque.createMovimentacao({
+          tipo: 'SAIDA',
+          insumoId: ins.insumoId,
+          localOrigemId: ins.localEstoqueId,
+          quantidade: total,
+          data,
+          notas: `Baixa automática — atividade #${String(atividade.codigo).padStart(3, '0')}`,
+          atividadeId: atividade.id,
+        } as any);
+      } catch {
+        // Insumo ou local removido do catálogo após o vínculo: ignora a baixa
+        // desse item (a atividade continua válida), não bloqueia o salvamento.
+      }
+    }
   }
 
   private validar(data: Partial<Atividade>) {

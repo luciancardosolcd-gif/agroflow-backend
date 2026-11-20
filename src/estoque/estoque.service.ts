@@ -134,15 +134,25 @@ export class EstoqueService extends TenantScopedService<Estoque> {
     const tid = this.ctx.requireTenantId();
 
     // Verifica existência de insumo e locais no tenant
-    await this.findOne(data.insumoId!);
+    const item = await this.findOne(data.insumoId!);
     if (data.localOrigemId)  await this.findOneLocal(data.localOrigemId);
     if (data.localDestinoId) await this.findOneLocal(data.localDestinoId);
+
+    // Sem valor unitário explícito → usa o preço de referência do catálogo
+    if ((data.valorUnitario == null || (data.valorUnitario as any) === '') && item.valorUnitario != null)
+      data.valorUnitario = item.valorUnitario;
 
     if (data.valorUnitario && data.quantidade)
       data.valorTotal = Number(data.valorUnitario) * Math.abs(Number(data.quantidade));
 
     const entity = this.movRepo.create({ ...data, tenantId: tid });
     return this.movRepo.save(entity);
+  }
+
+  /** Remove todas as movimentações geradas por baixa automática de uma atividade */
+  async removeMovimentacoesPorAtividade(atividadeId: string) {
+    const tid = this.ctx.requireTenantId();
+    await this.movRepo.delete({ tenantId: tid, atividadeId });
   }
 
   async updateMovimentacao(id: string, data: Partial<MovimentacaoEstoque>) {

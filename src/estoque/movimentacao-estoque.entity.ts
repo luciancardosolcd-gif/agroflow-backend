@@ -41,6 +41,10 @@ export class MovimentacaoEstoque {
   @Column({ type: 'text', nullable: true })
   notas: string;
 
+  /** Quando a movimentação foi gerada por baixa automática de uma atividade */
+  @Column({ nullable: true })
+  atividadeId: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

@@ -18,6 +18,10 @@ export interface AtividadeTalhao {
 }
 
 export interface AtividadeInsumo {
+  /** Vínculo ao catálogo de estoque (opcional). Quando presente + localEstoqueId, dá baixa ao concluir. */
+  insumoId?: string;
+  /** Local de estoque de onde a baixa será feita ao concluir a atividade */
+  localEstoqueId?: string;
   nome: string;
   unidade: string;
   dosePorHa: number;

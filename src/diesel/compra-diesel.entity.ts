@@ -30,8 +30,13 @@ export class CompraDiesel {
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
   valorTotal: number;
 
+  /** Fornecedor (texto livre legado) */
   @Column({ nullable: true })
   fornecedor: string;
+
+  /** Fornecedor vinculado ao cadastro */
+  @Column({ nullable: true })
+  fornecedorId: string;
 
   @Column({ nullable: true })
   notaFiscal: string;

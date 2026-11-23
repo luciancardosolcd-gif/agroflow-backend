@@ -49,6 +49,13 @@ export class MovimentacaoEstoque {
   @Column({ nullable: true })
   manutencaoId: string;
 
+  /** Fornecedor da entrada (compra) — relevante para ENTRADA */
+  @Column({ nullable: true })
+  fornecedorId: string;
+
+  @Column({ nullable: true })
+  fornecedorNome: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

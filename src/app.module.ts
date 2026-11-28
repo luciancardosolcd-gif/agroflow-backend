@@ -34,6 +34,14 @@ import { PatrimonioModule } from './patrimonio/patrimonio.module';
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {
         const dbUrl = new URL(config.get('DATABASE_URL'));
+        // SSL off para conexões locais e para a rede interna do Railway
+        // (*.railway.internal não suporta SSL). Ligado para bancos externos.
+        // Pode forçar via env PGSSL=on|off se precisar.
+        const host = dbUrl.hostname;
+        const semSsl =
+          host === 'localhost' || host === '127.0.0.1' || host.endsWith('.railway.internal');
+        const pgssl = (config.get('PGSSL') || '').toLowerCase();
+        const usarSsl = pgssl === 'on' ? true : pgssl === 'off' ? false : !semSsl;
         return {
           type: 'postgres',
           host: dbUrl.hostname,
@@ -41,10 +49,7 @@ import { PatrimonioModule } from './patrimonio/patrimonio.module';
           username: decodeURIComponent(dbUrl.username),
           password: decodeURIComponent(dbUrl.password),
           database: dbUrl.pathname.replace('/', ''),
-          ssl:
-            dbUrl.hostname === 'localhost' || dbUrl.hostname === '127.0.0.1'
-              ? false
-              : { rejectUnauthorized: false },
+          ssl: usarSsl ? { rejectUnauthorized: false } : false,
           // Schema evolui por MIGRATIONS, nunca por synchronize.
           synchronize: false,
           // Aplica migrations pendentes automaticamente no boot (deploy).

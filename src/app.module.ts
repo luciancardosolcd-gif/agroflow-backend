@@ -45,8 +45,11 @@ import { PatrimonioModule } from './patrimonio/patrimonio.module';
             dbUrl.hostname === 'localhost' || dbUrl.hostname === '127.0.0.1'
               ? false
               : { rejectUnauthorized: false },
-          // Schema evolui por MIGRATIONS (npm run migration:run), nunca por synchronize.
+          // Schema evolui por MIGRATIONS, nunca por synchronize.
           synchronize: false,
+          // Aplica migrations pendentes automaticamente no boot (deploy).
+          // Idempotente: num banco já migrado, não roda nada (checa a tabela migrations).
+          migrationsRun: true,
           logging: false,
           schema: 'public',
           entities: [__dirname + '/**/*.entity{.ts,.js}'],
